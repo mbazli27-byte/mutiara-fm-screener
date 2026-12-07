@@ -9,12 +9,12 @@ on:
       test_minutes:
         description: "Minit ujian (0 = rakaman penuh 10:00-11:00 pagi, 1 = ujian 1 minit)"
         required: true
-        default: "1"
+        default: "0"
         type: string
       record_only:
         description: "Rakam & transkrip sahaja tanpa hantar ke Drive/Gemini? (true/false)"
         required: true
-        default: "true"
+        default: false"
         type: string
 
 jobs:

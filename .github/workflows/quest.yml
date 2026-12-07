@@ -1,0 +1,38 @@
+name: NPRA QUEST3+ Product Lookup
+
+on:
+  schedule:
+    # 04:20 UTC = 12:20 tengah hari MYT | 06:20 UTC = 2:20 petang MYT (Isnin-Jumaat)
+    - cron: "20 4 * * 1-5"
+    - cron: "20 6 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      test_product:
+        description: "Nama produk ujian (biarkan kosong untuk semak baris Google Sheet hari ini)"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  quest-lookup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python packages
+        run: pip install --upgrade pip && pip install requests beautifulsoup4
+
+      - name: Run QUEST3+ Lookup
+        env:
+          APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
+          APPS_SCRIPT_SECRET: ${{ secrets.APPS_SCRIPT_SECRET }}
+          TEST_PRODUCT: ${{ github.event.inputs.test_product || '' }}
+        run: python quest_lookup.py

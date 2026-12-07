@@ -244,14 +244,16 @@ def transcribe_audio(mp3_path: str, base_offset_sec: float, header_notes: list[s
     print("[TRANSKRIP] Menyahkod audio 16kHz mono...")
     audio_samples = decode_to_16k_mono(mp3_path)
 
-    print("[TRANSKRIP] Memuatkan model faster-whisper 'small' (int8)...")
-    model = WhisperModel("small", device="cpu", compute_type="int8")
+    print("[TRANSKRIP] Memuatkan model faster-whisper 'medium' (int8)...")
+    model = WhisperModel("medium", device="cpu", compute_type="int8")
 
     segments, info = model.transcribe(
         audio_samples,
         language="ms",
+        initial_prompt="Siaran radio RTM Mutiara FM Pulau Pinang. Iklan ubat, suplemen kesihatan, produk tradisional, kosmetik, klinik, nombor MAL, kelulusan Lembaga Iklan Ubat KKLIU.",
         condition_on_previous_text=False,
         vad_filter=True,
+        vad_parameters=dict(min_silence_duration_ms=1000, threshold=0.35),
     )
 
     lines = []

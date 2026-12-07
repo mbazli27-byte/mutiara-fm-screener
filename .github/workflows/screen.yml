@@ -1,0 +1,55 @@
+name: Mutiara FM Ad Screener
+
+on:
+  schedule:
+    # 22:15 UTC Ahad-Khamis = 06:15 pagi waktu Malaysia Isnin-Jumaat
+    - cron: "15 22 * * 0-4"
+  workflow_dispatch:
+    inputs:
+      test_minutes:
+        description: "Minit ujian (0 = rakaman penuh 10:00-11:00 pagi, 1 = ujian 1 minit)"
+        required: true
+        default: "1"
+        type: string
+      record_only:
+        description: "Rakam & transkrip sahaja tanpa hantar ke Drive/Gemini? (true/false)"
+        required: true
+        default: "true"
+        type: string
+
+jobs:
+  record-and-screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python packages
+        run: pip install --upgrade pip && pip install -r requirements.txt
+
+      - name: Run Mutiara FM Screener
+        env:
+          APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
+          APPS_SCRIPT_SECRET: ${{ secrets.APPS_SCRIPT_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TEST_MINUTES: ${{ github.event.inputs.test_minutes || '0' }}
+          RECORD_ONLY: ${{ github.event.inputs.record_only || 'false' }}
+        run: python screen_mutiara.py
+
+      - name: Upload MP3 and Transcript artifacts (30 days)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutiara-fm-${{ github.run_id }}
+          path: output/
+          retention-days: 30

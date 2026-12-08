@@ -31,10 +31,20 @@ RECORD_ONLY = os.environ.get("RECORD_ONLY", "false").lower() == "true"
 # Senarai produk makanan/minuman yang disahkan bukan ubat (kosong pada permulaan)
 SKIP_LIST = []
 
+# Jadual 1 jam setiap hari (0=Isnin, 1=Selasa, 2=Rabu, 3=Khamis, 4=Jumaat)
+# Format: weekday: (jam_mula_24j, minit_mula)
+DAILY_SCHEDULE = {
+    0: (10, 0),  # Isnin: 10:00 - 11:00 pagi
+    1: (14, 0),  # Selasa: 2:00 - 3:00 petang
+    2: (9, 0),   # Rabu: 9:00 - 10:00 pagi
+    3: (15, 0),  # Khamis: 3:00 - 4:00 petang
+    4: (11, 0),  # Jumaat: 11:00 pagi - 12:00 tengah hari
+}
+
 
 class AdEntry(BaseModel):
     masa: str = Field(
-        description="Offset masa dari 10:00 dan anggaran waktu jam, cth: [00:12:30] ~10:12 pagi"
+        description="Offset masa dari mula slot dan anggaran waktu jam, cth: [00:12:30] ~14:12"
     )
     produk: str = Field(
         description="Nama jenama dan produk atau nama klinik/perkhidmatan"
@@ -58,7 +68,7 @@ class AdEntry(BaseModel):
         description="Nota untuk pegawai semak semasa mendengar audio. Mulakan dengan 'EJAAN NAMA TIDAK PASTI - ' jika ejaan nama produk tidak pasti."
     )
     dalam_waktu: str = Field(
-        description="Tulis 'Ya' jika iklan disiarkan antara 10:00 hingga 11:00 pagi, jika tidak tulis 'Tidak'"
+        description="Tulis 'Ya (HH:MM-HH:MM)' mengikut slot masa saringan jika iklan disiarkan dalam waktu tersebut, jika tidak tulis 'Tidak (HH:MM-HH:MM)'"
     )
     nama_quest: str = Field(
         description="Nama carian bersih dalam HURUF BESAR (jenama + produk, 1 hingga 4 patah perkataan, tanpa saiz pek). Isi sekali sahaja bagi setiap produk pada hari tersebut; biarkan kosong '' jika ulangan atau bukan produk QUEST3+."
@@ -84,18 +94,25 @@ def format_offset(seconds: float) -> str:
     return f"[{hrs:02d}:{mins:02d}:{secs:02d}]"
 
 
-def wait_until_target() -> tuple[datetime, datetime, list[str]]:
-    """Tunggu sehingga 10:00 pagi waktu Malaysia (melainkan mod ujian dijalankan)."""
+def wait_until_target() -> tuple[datetime, datetime, list[str], datetime]:
+    """Tunggu sehingga waktu sasaran hari ini mengikut DAILY_SCHEDULE."""
     notes = []
     current = now_my()
 
     if TEST_MINUTES > 0:
         end_time = current + timedelta(minutes=TEST_MINUTES)
         print(f"[MOD UJIAN] Merekod selama {TEST_MINUTES} minit bermula {current.strftime('%H:%M:%S')} MYT.")
-        return current, end_time, notes
+        return current, end_time, notes, current
 
-    target_start = current.replace(hour=10, minute=0, second=0, microsecond=0)
-    target_end = current.replace(hour=11, minute=0, second=0, microsecond=0)
+    weekday = current.weekday()
+    if weekday not in DAILY_SCHEDULE:
+        print(f"[JADUAL] Hari ini (weekday={weekday}) tiada dalam jadual saringan. Keluar.")
+        sys.exit(0)
+
+    start_hour, start_min = DAILY_SCHEDULE[weekday]
+    target_start = current.replace(hour=start_hour, minute=start_min, second=0, microsecond=0)
+    target_end = target_start + timedelta(hours=1)
+    window_label = f"{target_start.strftime('%H:%M')} - {target_end.strftime('%H:%M')} MYT"
 
     if current < target_start:
         wait_seconds = (target_start - current).total_seconds()
@@ -103,20 +120,20 @@ def wait_until_target() -> tuple[datetime, datetime, list[str]]:
         if wait_seconds > max_wait:
             print(f"[AMARAN] Masa menunggu ({wait_seconds/60:.1f} minit) melebihi 4 jam. Keluar.")
             sys.exit(0)
-        print(f"[JADUAL] Kini {current.strftime('%H:%M:%S')} MYT. Menunggu {wait_seconds/60:.1f} minit sehingga 10:00:00 MYT...")
+        print(f"[JADUAL] Kini {current.strftime('%H:%M:%S')} MYT. Menunggu {wait_seconds/60:.1f} minit sehingga {window_label}...")
         time.sleep(wait_seconds)
         actual_start = now_my()
     elif current < target_end:
         late_mins = (current - target_start).total_seconds() / 60.0
-        msg = f"PERHATIAN: Kerja GitHub bermula lewat pada {current.strftime('%H:%M:%S')} MYT (terlepas {late_mins:.1f} minit pertama selepas 10:00 pagi)."
+        msg = f"PERHATIAN: Kerja GitHub bermula lewat pada {current.strftime('%H:%M:%S')} MYT (terlepas {late_mins:.1f} minit pertama selepas {target_start.strftime('%H:%M')})."
         print(f"[LEWAT] {msg}")
         notes.append(msg)
         actual_start = current
     else:
-        print(f"[TERLEPAS] Kini sudah {current.strftime('%H:%M:%S')} MYT (melepasi 11:00 pagi). Tiada rakaman dibuat.")
+        print(f"[TERLEPAS] Kini sudah {current.strftime('%H:%M:%S')} MYT (melepasi {target_end.strftime('%H:%M')}). Tiada rakaman dibuat.")
         sys.exit(0)
 
-    return actual_start, target_end, notes
+    return actual_start, target_end, notes, target_start
 
 
 def record_stream(end_time: datetime, output_mp3: str) -> list[str]:
@@ -240,7 +257,7 @@ def decode_to_16k_mono(mp3_path: str) -> np.ndarray:
 
 
 def transcribe_audio(mp3_path: str, base_offset_sec: float, header_notes: list[str]) -> str:
-    """Transkripsi audio menggunakan faster-whisper (model small, CPU, int8)."""
+    """Transkripsi audio menggunakan faster-whisper (model medium, CPU, int8)."""
     print("[TRANSKRIP] Menyahkod audio 16kHz mono...")
     audio_samples = decode_to_16k_mono(mp3_path)
 
@@ -281,191 +298,4 @@ def fetch_confirmed_names() -> str:
         resp = requests.get(
             APPS_SCRIPT_URL,
             params={"secret": APPS_SCRIPT_SECRET, "action": "get_confirmed_names"},
-            timeout=30,
-        )
-        data = resp.json()
-        if data.get("status") == "ok":
-            return data.get("confirmed_names", "")
-    except Exception as exc:
-        print(f"[AMARAN] Gagal membaca senarai nama disahkan dari Doc: {exc}")
-    return ""
-
-
-def upload_transcript(filename: str, content: str) -> None:
-    resp = requests.post(
-        APPS_SCRIPT_URL,
-        json={
-            "secret": APPS_SCRIPT_SECRET,
-            "action": "save_transcript",
-            "filename": filename,
-            "content": content,
-        },
-        timeout=60,
-    )
-    print(f"[DRIVE] Respons muat naik transkrip: {resp.text}")
-
-
-def screen_with_gemini(transcript: str, confirmed_names: str, date_str: str) -> list[dict]:
-    if not transcript.strip():
-        return [
-            {
-                "tarikh": date_str,
-                "masa": "[00:00:00]",
-                "produk": "Tiada iklan perubatan dikesan (Transkrip kosong)",
-                "kategori": "Semak",
-                "teks_iklan": "-",
-                "mal_not": "-",
-                "kkliu": "-",
-                "keyakinan": "Rendah",
-                "nota_semakan": "Transkrip kosong - sila semak fail MP3 di GitHub.",
-                "dalam_waktu": "Ya",
-                "nama_quest": "",
-                "kategori_quest": "",
-                "keputusan_quest": "",
-                "disemak_pada": "",
-            }
-        ]
-
-    client = genai.Client(api_key=GEMINI_API_KEY)
-
-    prompt = f"""Anda ialah pembantu pegawai penguatkuasa farmasi (Kementerian Kesihatan Malaysia) yang menyaring transkrip siaran radio Mutiara FM (RTM Pulau Pinang) pada {date_str} dari jam 10:00 hingga 11:00 pagi.
-
-ARAHAN SARINGAN:
-1. Baca keseluruhan transkrip di bawah. Asingkan iklan berbayar sebenar daripada lagu, celoteh DJ, berita, dan promo stesen radio.
-2. Rekod SETIAP iklan bagi:
-   - produk perubatan / ubat (yang memerlukan pendaftaran nombor MAL),
-   - suplemen kesihatan / produk tradisional / jamu,
-   - kosmetik yang mempunyai tuntutan kesihatan/perubatan atau memerlukan notifikasi NOT,
-   - peranti perubatan (medical device), atau
-   - perkhidmatan perubatan (klinik, hospital, rawatan, pakej saringan kesihatan).
-   Jika tidak pasti sama ada ia produk/perkhidmatan perubatan atau makanan biasa, rekodkan dengan kategori "Semak".
-3. Salin TEKS PENUH iklan secara verbatim daripada transkrip. JANGAN reka atau tambah perkataan yang tiada; tandakan bahagian yang tidak jelas sebagai [tidak jelas]. Ralat transkripsi adalah perkara biasa, jadi turunkan tahap keyakinan (Sederhana/Rendah) daripada membetulkan teks secara senyap.
-4. Jika teks iklan yang sama muncul dua kali kerana audio berulang, rekodkan sekali sahaja dan nyatakan dalam nota semakan.
-5. Semak sama ada iklan diakhiri dengan pernyataan kelulusan Lembaga Iklan Ubat / KKLIU. Tulis "Ya - [petikan ayat]" jika kedengaran, jika tidak tulis "Tidak kedengaran".
-6. Catatkan sebarang nombor MAL atau NOT yang disebut dalam iklan.
-7. Berikan nama carian bersih untuk QUEST3+ dalam HURUF BESAR (jenama + nama produk, 1 hingga 4 patah perkataan, tanpa saiz pek), serta kategori QUEST3+: "Farmaseutikal", "Kosmetik", "Bukan QUEST3+ (alat perubatan)", atau "Bukan QUEST3+ (perkhidmatan perubatan)". Isi nama carian QUEST3+ sekali sahaja bagi setiap produk pada hari tersebut (biarkan kosong jika produk sama diulang).
-8. Jika tidak pasti tentang ejaan nama produk, berikan tekaan terbaik dan mulakan ruang nota_semakan dengan "EJAAN NAMA TIDAK PASTI - ".
-9. Rujuk senarai nama produk yang telah disahkan oleh pegawai di bawah dan gunakan ejaan tersebut jika produk berkenaan muncul:
-{confirmed_names if confirmed_names else "(Tiada senarai disahkan lagi)"}
-10. Senarai pengecualian makanan (skip list): {json.dumps(SKIP_LIST)}. Walaupun produk ada dalam senarai ini, TETAP rekodkan iklan jika ia membuat tuntutan merawat, menyembuh atau mencegah penyakit.
-
-TRANSKRIP SIARAN:
-{transcript}
-"""
-
-    # Cuba beberapa kali jika had kuota percuma dicapai
-    last_error = None
-    for attempt in range(1, 4):
-        try:
-            response = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=ScreeningResult,
-                    temperature=0.1,
-                ),
-            )
-            parsed = json.loads(response.text)
-            ads = parsed.get("ads", [])
-            break
-        except Exception as exc:
-            last_error = exc
-            print(f"[GEMINI] Cubaan {attempt} gagal: {exc}. Menunggu 30 saat...")
-            time.sleep(30)
-    else:
-        raise RuntimeError(f"Gemini API gagal selepas 3 cubaan: {last_error}")
-
-    if not ads:
-        return [
-            {
-                "tarikh": date_str,
-                "masa": "[00:00:00]",
-                "produk": "Tiada iklan perubatan dikesan",
-                "kategori": "-",
-                "teks_iklan": "-",
-                "mal_not": "-",
-                "kkliu": "-",
-                "keyakinan": "Tinggi",
-                "nota_semakan": "Tiada iklan produk atau perkhidmatan perubatan dikesan dalam siaran ini.",
-                "dalam_waktu": "Ya",
-                "nama_quest": "",
-                "kategori_quest": "",
-                "keputusan_quest": "",
-                "disemak_pada": "",
-            }
-        ]
-
-    rows = []
-    for ad in ads:
-        q_cat = ad.get("kategori_quest", "")
-        q_res = "Bukan QUEST3+" if q_cat.lower().startswith("bukan quest3+") else ""
-        rows.append(
-            {
-                "tarikh": date_str,
-                "masa": ad.get("masa", ""),
-                "produk": ad.get("produk", ""),
-                "kategori": ad.get("kategori", "Semak"),
-                "teks_iklan": ad.get("teks_iklan", ""),
-                "mal_not": ad.get("mal_not", "Tidak disebut"),
-                "kkliu": ad.get("kkliu", "Tidak kedengaran"),
-                "keyakinan": ad.get("keyakinan", "Sederhana"),
-                "nota_semakan": ad.get("nota_semakan", ""),
-                "dalam_waktu": ad.get("dalam_waktu", "Ya"),
-                "nama_quest": ad.get("nama_quest", ""),
-                "kategori_quest": q_cat,
-                "keputusan_quest": q_res,
-                "disemak_pada": "",
-            }
-        )
-    return rows
-
-
-def append_ads_to_sheet(rows: list[dict]) -> None:
-    resp = requests.post(
-        APPS_SCRIPT_URL,
-        json={
-            "secret": APPS_SCRIPT_SECRET,
-            "action": "append_ads",
-            "rows": rows,
-        },
-        timeout=60,
-    )
-    print(f"[SHEET] Respons simpan baris iklan: {resp.text}")
-
-
-def main() -> None:
-    actual_start, end_time, header_notes = wait_until_target()
-    date_str = actual_start.strftime("%Y-%m-%d")
-
-    ten_am = actual_start.replace(hour=10, minute=0, second=0, microsecond=0)
-    if TEST_MINUTES > 0:
-        base_offset_sec = 0.0
-    else:
-        base_offset_sec = max(0.0, (actual_start - ten_am).total_seconds())
-
-    os.makedirs("output", exist_ok=True)
-    mp3_path = f"output/MutiaraFM_{date_str}.mp3"
-    txt_path = f"output/{date_str}.txt"
-
-    rec_notes = record_stream(end_time, mp3_path)
-    all_notes = header_notes + rec_notes
-
-    transcript = transcribe_audio(mp3_path, base_offset_sec, all_notes)
-    with open(txt_path, "w", encoding="utf-8") as f:
-        f.write(transcript)
-    print(f"[FAIL] Transkrip disimpan di {txt_path}")
-
-    if RECORD_ONLY:
-        print("[MOD UJIAN] RECORD_ONLY=true — melangkau muat naik Drive dan saringan Gemini.")
-        return
-
-    upload_transcript(f"{date_str}.txt", transcript)
-    confirmed_names = fetch_confirmed_names()
-    rows = screen_with_gemini(transcript, confirmed_names, date_str)
-    append_ads_to_sheet(rows)
-    print("[SELESAI] Semua langkah saringan hari ini berjaya dijalankan.")
-
-
-if __name__ == "__main__":
-    main()
+            timeout=3

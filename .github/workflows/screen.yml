@@ -2,8 +2,16 @@ name: Mutiara FM Ad Screener
 
 on:
   schedule:
-    # 22:15 UTC Ahad-Khamis = 06:15 pagi waktu Malaysia Isnin-Jumaat
-    - cron: "15 22 * * 0-4"
+    # Isnin (10:00 MYT) -> bangun 06:15 MYT = 22:15 UTC Ahad (0)
+    - cron: "15 22 * * 0"
+    # Selasa (14:00 MYT) -> bangun 10:15 MYT = 02:15 UTC Selasa (2)
+    - cron: "15 2 * * 2"
+    # Rabu (09:00 MYT) -> bangun 05:15 MYT = 21:15 UTC Selasa (2)
+    - cron: "15 21 * * 2"
+    # Khamis (15:00 MYT) -> bangun 11:15 MYT = 03:15 UTC Khamis (4)
+    - cron: "15 3 * * 4"
+    # Jumaat (11:00 MYT) -> bangun 07:15 MYT = 23:15 UTC Khamis (4)
+    - cron: "15 23 * * 4"
   workflow_dispatch:
     inputs:
       test_minutes:

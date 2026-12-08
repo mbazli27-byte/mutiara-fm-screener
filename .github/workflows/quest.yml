@@ -2,9 +2,12 @@ name: NPRA QUEST3+ Product Lookup
 
 on:
   schedule:
-    # 04:20 UTC = 12:20 tengah hari MYT | 06:20 UTC = 2:20 petang MYT (Isnin-Jumaat)
+    # 12:20 tengah hari MYT (04:20 UTC)
     - cron: "20 4 * * 1-5"
+    # 2:20 petang MYT (06:20 UTC)
     - cron: "20 6 * * 1-5"
+    # 5:30 petang MYT (09:30 UTC) - untuk slot petang selepas 2:00/3:00 petang
+    - cron: "30 9 * * 1-5"
   workflow_dispatch:
     inputs:
       test_product:

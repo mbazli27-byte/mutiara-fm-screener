@@ -116,9 +116,9 @@ def wait_until_target() -> tuple[datetime, datetime, list[str], datetime]:
 
     if current < target_start:
         wait_seconds = (target_start - current).total_seconds()
-        max_wait = 4 * 3600  # Maksimum 4 jam menunggu
+        max_wait = 5 * 3600  # Maksimum 5 jam menunggu
         if wait_seconds > max_wait:
-            print(f"[AMARAN] Masa menunggu ({wait_seconds/60:.1f} minit) melebihi 4 jam. Keluar.")
+            print(f"[AMARAN] Masa menunggu ({wait_seconds/60:.1f} minit) melebihi 5 jam. Keluar.")
             sys.exit(0)
         print(f"[JADUAL] Kini {current.strftime('%H:%M:%S')} MYT. Menunggu {wait_seconds/60:.1f} minit sehingga {window_label}...")
         time.sleep(wait_seconds)
@@ -298,4 +298,40 @@ def fetch_confirmed_names() -> str:
         resp = requests.get(
             APPS_SCRIPT_URL,
             params={"secret": APPS_SCRIPT_SECRET, "action": "get_confirmed_names"},
-            timeout=3
+            timeout=30,
+        )
+        data = resp.json()
+        if data.get("status") == "ok":
+            return data.get("confirmed_names", "")
+    except Exception as exc:
+        print(f"[AMARAN] Gagal membaca senarai nama disahkan dari Doc: {exc}")
+    return ""
+
+
+def upload_transcript(filename: str, content: str) -> None:
+    resp = requests.post(
+        APPS_SCRIPT_URL,
+        json={
+            "secret": APPS_SCRIPT_SECRET,
+            "action": "save_transcript",
+            "filename": filename,
+            "content": content,
+        },
+        timeout=60,
+    )
+    print(f"[DRIVE] Respons muat naik transkrip: {resp.text}")
+
+
+def screen_with_gemini(transcript: str, confirmed_names: str, date_str: str, slot_str: str) -> list[dict]:
+    if not transcript.strip():
+        return [
+            {
+                "tarikh": date_str,
+                "masa": "[00:00:00]",
+                "produk": "Tiada iklan perubatan dikesan (Transkrip kosong)",
+                "kategori": "Semak",
+                "teks_iklan": "-",
+                "mal_not": "-",
+                "kkliu": "-",
+                "keyakinan": "Rendah",
+                "nota_semakan": "Transk

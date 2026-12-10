@@ -2,27 +2,32 @@ name: Mutiara FM Ad Screener
 
 on:
   schedule:
-    # Isnin (10:00 MYT) -> bangun 06:15 MYT = 22:15 UTC Ahad (0)
-    - cron: "15 22 * * 0"
-    # Selasa (14:00 MYT) -> bangun 10:15 MYT = 02:15 UTC Selasa (2)
-    - cron: "15 2 * * 2"
-    # Rabu (09:00 MYT) -> bangun 05:15 MYT = 21:15 UTC Selasa (2)
-    - cron: "15 21 * * 2"
-    # Khamis (15:00 MYT) -> bangun 11:15 MYT = 03:15 UTC Khamis (4)
-    - cron: "15 3 * * 4"
-    # Jumaat (11:00 MYT) -> bangun 07:15 MYT = 23:15 UTC Khamis (4)
-    - cron: "15 23 * * 4"
+    # Isnin (slot 10:00 MYT) -> bangun 05:30 MYT
+    - cron: "30 5 * * 1"
+      timezone: "Asia/Kuala_Lumpur"
+    # Selasa (slot 14:00 MYT) -> bangun 09:30 MYT
+    - cron: "30 9 * * 2"
+      timezone: "Asia/Kuala_Lumpur"
+    # Rabu (slot 09:00 MYT) -> bangun 04:30 MYT
+    - cron: "30 4 * * 3"
+      timezone: "Asia/Kuala_Lumpur"
+    # Khamis (slot 15:00 MYT) -> bangun 10:30 MYT
+    - cron: "30 10 * * 4"
+      timezone: "Asia/Kuala_Lumpur"
+    # Jumaat (slot 11:00 MYT) -> bangun 06:30 MYT
+    - cron: "30 6 * * 5"
+      timezone: "Asia/Kuala_Lumpur"
   workflow_dispatch:
     inputs:
       test_minutes:
-        description: "Minit ujian (0 = rakaman penuh 10:00-11:00 pagi, 1 = ujian 1 minit)"
-        required: true
+        description: "Tempoh ujian dalam minit (0 = ikut jadual harian 1 jam penuh)"
+        required: false
         default: "0"
         type: string
       record_only:
-        description: "Rakam & transkrip sahaja tanpa hantar ke Drive/Gemini? (true/false)"
-        required: true
-        default: false"
+        description: "Rakam dan transkrip sahaja tanpa muat naik Drive/Gemini (true/false)"
+        required: false
+        default: "false"
         type: string
 
 jobs:
